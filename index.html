@@ -47,7 +47,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
   <p>Each pot reads its pH daily. After three readings in a row below the threshold, its dispenser releases CaCO₃ automatically. Tap a plant to see why.</p></div>
   <div class="bar">
     <div class="seg" role="group" aria-label="Mode"><button id="mSim" aria-pressed="true">Simulation</button><button id="mLive" aria-pressed="false">Live log</button></div>
-    <span class="day num" id="dayLbl">Day 0</span>
+    <span class="day num" id="dayLbl" title="Days since this simulation run started; each pot's chart and log count days since that pot was planted">Bench day 0</span>
     <button id="bStep" class="pri">Next day</button><button id="bRun">Run</button><button id="bReset">Reset</button>
   </div>
 </div></header>
@@ -153,7 +153,7 @@ body.livemode .live{display:block}body.livemode #simNote{display:none}
   </div>
   <div>
     <h3>Event log</h3>
-    <div class="log"><table><thead><tr><th>Day</th><th>Pot</th><th class="r">pH</th><th>Action</th></tr></thead><tbody id="logBody"></tbody></table></div>
+    <div class="log"><table><thead><tr><th>Pot day</th><th>Pot</th><th class="r">pH</th><th>Action</th></tr></thead><tbody id="logBody"></tbody></table></div>
   </div>
   <div>
     <h3>Model check</h3>
@@ -281,7 +281,7 @@ function renderVal(){
  const ok=chk.every(r=>String(r[1])===String(r[2]));
  $('val').innerHTML='<div class="'+(ok?'pass':'fail')+'">'+(ok?'Matches the Dry Lab baseline (model.py)':'Differs from the Dry Lab baseline')+'</div><ul>'+chk.map(r=>'<li>'+r[0]+': <span class="num">'+esc(r[1])+'</span> <span style="color:var(--mute)">(report '+esc(r[2])+')</span></li>').join('')+'</ul><p class="note">Defaults are threshold 5.0, three days, 3.5 g/kg, as in the report. Moving a slider changes the bench, not this check.</p>'}
 function render(){
- $('dayLbl').textContent=mode==='sim'?'Day '+day:'Live log';
+ $('dayLbl').textContent=mode==='sim'?'Bench day '+day:'Live log';
  $('vThr').textContent=cfg.thr.toFixed(1);$('vN').textContent=cfg.n;$('vDose').textContent=cfg.dose.toFixed(1)+' ('+g().toFixed(2)+' g/pot · '+(cfg.dose*HA).toFixed(1)+' t/ha)';$('vNoise').textContent=cfg.noise.toFixed(2);$('vRes').textContent=cfg.res;
  renderBench();renderDetail();renderLog();draw()}
 // ---------- simulation
@@ -289,8 +289,8 @@ function reset(){stop();day=0;log=[];pots=SCEN[cfg.pre].map(mkPot);pots.forEach(
 function next(quiet){
  if(mode!=='sim')return;
  pots.forEach(p=>{const e=step(p,cfg,true);
-  if(e.act)log.unshift({t:day,pot:p.n,v:e.m,a:e.act,d:e.act.startsWith('Released')});
-  else if(!p.off&&e.m<cfg.thr)log.unshift({t:day,pot:p.n,v:e.m,a:'Low reading '+p.cnt+'/'+cfg.n})});
+  if(e.act)log.unshift({t:e.t,pot:p.n,v:e.m,a:e.act,d:e.act.startsWith('Released')});
+  else if(!p.off&&e.m<cfg.thr)log.unshift({t:e.t,pot:p.n,v:e.m,a:'Low reading '+p.cnt+'/'+cfg.n})});
  day++;if(log.length>500)log.length=500;if(!quiet)render()}
 function stop(){clearInterval(timer);timer=null;$('bRun').textContent='Run'}
 // ---------- live log
