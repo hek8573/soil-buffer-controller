@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soil Buffer Controller</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday lab tool shown at a gallery walk: friendly but exact
+   IDEA a greenhouse bench seen from the front, each pot with its own CaCO3 dispenser above it
+   PICTURE six drawn spinach plants whose leaves stand up, yellow or wilt with soil pH; chalk falls when a dose is released
+   COLOUR white / deep soil night, soil brown ink, leaf green, brick red for acid, chalk white for CaCO3
+   TYPE Space Grotesk 600 display + Inter text
+   LAYOUT laptop: bench full width, then plant detail (story left, chart right), then settings | log | check. phone: bench 3x2 or 2x3, detail stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#14110e);--panel:light-dark(#f4f1ec,#1f1a16);--ink:light-dark(#1c1712,#efe9e2);--mute:light-dark(#6b6157,#a89c90);--line:light-dark(#ddd5cb,#3a322b);--soil:light-dark(#5b3f28,#c39a72);--leaf:light-dark(#2f7d3b,#5fbf6c);--acid:light-dark(#c8371e,#ff6a4d);--warn:light-dark(#a86b00,#f0b341);--chalk:light-dark(#8a8378,#d9d2c6);--sky:light-dark(#eef5ea,#1b231b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+.band{padding:clamp(18px,3vw,34px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--leaf);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--soil);color:var(--bg);padding-block:18px}
+.top .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;justify-content:space-between}
+.top h1{font-size:clamp(28px,3.6vw,40px)}
+.top p{margin:4px 0 0;max-width:62ch;opacity:.92;font-size:15px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.top button{background:transparent;color:var(--bg);border-color:color-mix(in srgb,var(--bg) 45%,transparent)}
+.top button.pri{background:var(--bg);color:var(--soil);border-color:var(--bg)}
+.top button:disabled{opacity:.45;cursor:default}
+.seg{display:inline-flex;border:1px solid color-mix(in srgb,var(--bg) 45%,transparent);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0}.seg button[aria-pressed=true]{background:var(--bg);color:var(--soil)}
+.day{font-family:"Space Grotesk",Inter,sans-serif;font-size:22px;font-weight:600;padding:0 6px}
+</style>
+<header class="band top"><div class="wrap">
+  <div><h1>Soil buffer controller</h1>
+  <p>Each pot reads its pH daily. After three readings in a row below the threshold, its dispenser releases CaCO₃ automatically. Tap a plant to see why.</p></div>
+  <div class="bar">
+    <div class="seg" role="group" aria-label="Mode"><button id="mSim" aria-pressed="true">Simulation</button><button id="mLive" aria-pressed="false">Live log</button></div>
+    <span class="day num" id="dayLbl">Day 0</span>
+    <button id="bStep" class="pri">Next day</button><button id="bRun">Run</button><button id="bReset">Reset</button>
+  </div>
+</div></header>
+
+<style>
+.bench{background:linear-gradient(var(--sky),var(--bg));padding-bottom:8px}
+.pots{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;position:relative}
+.pots::after{content:"";position:absolute;left:-12px;right:-12px;bottom:56px;height:14px;background:var(--soil);border-radius:4px;opacity:.85;z-index:0}
+@media(max-width:820px){.pots{grid-template-columns:repeat(3,minmax(0,1fr))}.pots::after{display:none}}
+@media(max-width:420px){.pots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.plant{position:relative;z-index:1;display:block;width:100%;padding:6px 4px 8px;height:auto;border:2px solid transparent;border-radius:14px;background:transparent;font-weight:400;text-align:center}
+.plant:hover{background:color-mix(in srgb,var(--panel) 70%,transparent)}
+.plant[aria-pressed=true]{border-color:var(--soil);background:var(--panel)}
+.plant svg{width:100%;height:auto;display:block;overflow:visible}
+.plant .nm{display:block;font-weight:600;margin-top:4px}
+.chip{display:inline-block;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--line);white-space:nowrap}
+.ok{background:color-mix(in srgb,var(--leaf) 18%,transparent);color:var(--leaf)}
+.watch{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}
+.bad{background:color-mix(in srgb,var(--acid) 18%,transparent);color:var(--acid)}
+.dose{background:var(--soil);color:var(--bg)}
+.grain{animation:fall 1.3s linear infinite}
+@keyframes fall{from{transform:translateY(0);opacity:1}85%{opacity:1}to{transform:translateY(92px);opacity:0}}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13.5px;color:var(--mute);margin-top:10px}
+.legend span{display:inline-flex;gap:6px;align-items:center}
+</style>
+<section class="band bench" aria-label="Greenhouse bench"><div class="wrap">
+  <div class="pots" id="pots"></div>
+  <div class="legend"><span><span class="chip ok">Healthy</span> pH above threshold</span><span><span class="chip watch">Watching 1/3</span> low reading counted</span><span><span class="chip dose">Dosing</span> CaCO₃ released today</span><span><span class="chip bad">Stressed</span> pH low for days</span><span>Bar on the dispenser = CaCO₃ left</span></div>
+  <p class="legend" id="simNote" style="margin-top:4px">Simulated pots are model predictions from the G28 Experiment 3 model, not measurements.</p>
+</div></section>
+
+<style>
+.detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:28px;align-items:start}
+@media(max-width:860px){.detail{grid-template-columns:minmax(0,1fr)}}
+.story h2{font-size:30px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.big{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:12px 0 4px}
+.big b{font:600 clamp(54px,7vw,76px)/1 "Space Grotesk",Inter,sans-serif}
+.big span{color:var(--mute);font-size:15px}
+.why{font-size:17px;margin:12px 0;padding:14px 16px;border-radius:12px;background:var(--panel);border-left:5px solid var(--line)}
+.why.ok{border-left-color:var(--leaf);color:inherit}.why.watch{border-left-color:var(--warn);color:inherit}.why.bad{border-left-color:var(--acid);color:inherit}.why.dose{border-left-color:var(--soil);background:var(--panel);color:inherit}
+.steps{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--mute)}
+.steps i{width:28px;height:28px;border-radius:50%;border:2px solid var(--acid);display:inline-grid;place-items:center;font-style:normal;font-weight:700;color:var(--acid)}
+.steps i.on{background:var(--acid);color:var(--bg)}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
+.facts div{background:var(--panel);border-radius:10px;padding:9px 12px}.facts b{display:block;font:600 21px/1.15 "Space Grotesk",Inter,sans-serif}.facts span{font-size:13px;color:var(--mute)}
+.chart h3{font-size:18px}.sub{color:var(--mute);font-size:14px;margin:4px 0 8px}
+.fig{position:relative;min-height:330px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:13px Inter,sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.live{display:none;background:var(--panel);border-radius:10px;padding:12px;margin-top:14px}
+.live label{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
+.live .row{display:flex;flex-wrap:wrap;gap:8px}.live input{width:9em;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.live button.pri{background:var(--soil);color:var(--bg);border-color:var(--soil)}
+.live p{font-size:13px;color:var(--mute);margin:8px 0 0}
+body.livemode .live{display:block}body.livemode #simNote{display:none}
+</style>
+<main class="band"><div class="wrap detail">
+  <section class="story" aria-live="polite">
+    <h2 id="dName">Pot 1</h2>
+    <div class="big"><b class="num" id="dPh">–</b><span id="dPhSub"></span></div>
+    <div class="why" id="dWhy"></div>
+    <div class="steps" id="dSteps"></div>
+    <div class="facts" id="dFacts"></div>
+    <div class="live">
+      <label for="inRead">Add a leachate pH reading for this pot</label>
+      <div class="row"><input id="inDay" type="number" step="1" min="0" max="999" inputmode="numeric" aria-label="Day" placeholder="Day" style="width:6.5em"><input id="inRead" type="number" step="0.01" min="2" max="9" inputmode="decimal" placeholder="pH, e.g. 5.28"><button class="pri" id="bRecord">Record</button><button id="bUndo">Undo last</button></div>
+      <p>Enter the day of each reading. Only readings on consecutive days count toward the rule; a skipped day restarts the count. Values are converted with pH₁:₅ = 0.95 × leachate − 0.14 (Day 14 calibration). A second reading on the same day replaces the first. Entries stay in this browser only.</p>
+    </div>
+  </section>
+  <section class="chart">
+    <h3 id="cTitle">pH over time</h3>
+    <p class="sub" id="cSub"></p>
+    <div class="fig"><svg id="plot" role="img" aria-label="pH over time for the selected pot"></svg></div>
+  </section>
+</div></main>
+
+<style>
+.lower{background:var(--panel)}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+@media(max-width:860px){.grid3{grid-template-columns:minmax(0,1fr)}}
+.lower h3{font-size:19px;margin-bottom:10px}
+.set label{display:flex;justify-content:space-between;gap:10px;font-size:14px;font-weight:600;margin-top:12px}
+.set input[type=range]{width:100%;accent-color:var(--soil);height:30px}
+.set select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px;margin-top:6px}
+.log{max-height:360px;overflow:auto;background:var(--bg);border-radius:10px}
+.log table{width:100%;border-collapse:collapse;font-size:14px}
+.log th,.log td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left}
+.log td.r{text-align:right}.log tr.d td{color:var(--soil);font-weight:700}
+.val{background:var(--bg);border-radius:10px;padding:14px}
+.val ul{margin:8px 0 0;padding-left:18px}.val li{margin:4px 0}
+.pass{color:var(--leaf);font-weight:700}.fail{color:var(--acid);font-weight:700}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+</style>
+<section class="band lower"><div class="wrap grid3">
+  <div class="set">
+    <h3>Controller settings</h3>
+    <label for="sThr">Threshold (1:5 pH) <span class="num" id="vThr"></span></label><input id="sThr" type="range" min="4.6" max="5.6" step="0.1" value="5.0">
+    <label for="sN">Consecutive low readings <span class="num" id="vN"></span></label><input id="sN" type="range" min="1" max="4" step="1" value="3">
+    <label for="sDose">Dose (g CaCO₃ per kg soil) <span class="num" id="vDose"></span></label><input id="sDose" type="range" min="1" max="6" step="0.5" value="3.5">
+    <label for="sNoise">Sensor noise SD (pH) <span class="num" id="vNoise"></span></label><input id="sNoise" type="range" min="0" max="0.2" step="0.01" value="0.09">
+    <label for="sRes">Reservoir per pot (g) <span class="num" id="vRes"></span></label><input id="sRes" type="range" min="20" max="120" step="5" value="70">
+    <label for="sPre">Scenario preset</label>
+    <select id="sPre"><option value="fleet">Mixed fleet (sensitivity pots)</option><option value="design">All pots at design load (h 2.24)</option><option value="field">Field load (h 0.233, no initial drop)</option></select>
+  </div>
+  <div>
+    <h3>Event log</h3>
+    <div class="log"><table><thead><tr><th>Day</th><th>Pot</th><th class="r">pH</th><th>Action</th></tr></thead><tbody id="logBody"></tbody></table></div>
+  </div>
+  <div>
+    <h3>Model check</h3>
+    <div class="val" id="val"></div>
+    <p class="note">Constants from the G28 lab reports: β 38.7 mmol H⁺/kg/pH, τ 1.36 d, C 69.9 mmol/kg per 3.5 g/kg, pH₀ 5.75, initial drop 0.31 pH/day for Days 0–2, dissolution capped at pH 7. Plant appearance is an illustration of the pH state, not a growth model.</p>
+  </div>
+</div></section>
+
+<script>
+{
+const K={beta:38.7,tau:1.36,pH0:5.75,drop:0.31,initDays:3};
+const SCEN={
+ fleet:[{n:'Pot 1',h:2.24,eff:1,s:'Design acid load',age:11},{n:'Pot 2',h:2.24,eff:1,s:'Design acid load',age:5},{n:'Pot 3',h:2.24,eff:0.69,s:'69% dose efficiency',age:24},{n:'Pot 4',h:2.14,eff:1,s:'Pot-slope acid rate',age:4},{n:'Pot 5',h:38.7*0.039,eff:1,s:'Cup-slope acid rate',age:2},{n:'Pot 6',h:2.24,eff:1,s:'No controller (comparison)',off:true,age:14}],
+ design:[11,5,24,4,2,8].map((a,i)=>({n:'Pot '+(i+1),h:2.24,eff:1,s:'Design acid load',age:a})),
+ field:[40,120,200,280,330,360].map((a,i)=>({n:'Plot '+(i+1),h:0.233,eff:1,s:'Field acid load (Guo et al., 2010)',field:true,age:a}))
+};
+const $=id=>document.getElementById(id);
+const cfg={thr:5,n:3,dose:3.5,noise:0.09,res:70,soil:3.24,pre:'fleet'};
+let mode='sim',pots=[],day=0,sel=0,timer=null,log=[],live=[];
+function rng(seed){let s=seed%2147483647||1;const u=()=>(s=s*16807%2147483647)/2147483647;return()=>{let a=u(),b=u();return Math.sqrt(-2*Math.log(a||1e-9))*Math.cos(2*Math.PI*b)}}
+const Cof=d=>69.9*d/3.5;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const HA=0.2*1e4*1300/1e6;/* kg soil per ha in 1e6 kg: 20 cm, 1.3 g/cm3 -> 2.6 */
+function unitOf(p,c){c=c||cfg;return p&&p.field?{v:c.dose*HA,u:'t/ha',cap:Infinity}:{v:c.dose*c.soil,u:'g',cap:c.res}}
+const fmtA=(v,u)=>u==='t/ha'?v.toFixed(1)+' t/ha':v.toFixed(2)+' g';
+function mkPot(sc,i){const f=sc.field;return{...sc,A:0,D:0,P:0,cnt:0,ph:[],meas:[],doses:[],used:0,hl:1,empty:false,r:rng(1000+i*7919),init:f?0:K.initDays,drop:f?0:K.drop}}
+function step(p,c,noisy){
+ const t=p.ph.length,ph=K.pH0-(p.A-p.D)/K.beta;p.ph.push(ph);
+ const m=ph+(noisy&&c.noise?p.r()*c.noise:0);p.meas.push(m);
+ let u=0,act='';
+ if(!p.off){p.cnt=m<c.thr?p.cnt+1:0;if(p.cnt>=c.n){p.cnt=0;const a=unitOf(p,c),g=a.v;if(p.used+g<=a.cap+1e-9){u=1;p.used+=g;p.doses.push(t);act='Released '+fmtA(g,a.u)+' CaCO₃';p.empty=false}else{act='Reservoir empty: refill';p.empty=true}}}
+ const inc=t<p.init?p.drop*K.beta:p.h;
+ p.P+=Cof(c.dose)*p.eff*u;let d=p.P*(1-Math.exp(-1/K.tau));
+ const nx=K.pH0-(p.A+inc-p.D)/K.beta;if(nx+d/K.beta>7)d=Math.max(0,(7-nx)*K.beta);
+ p.P-=d;p.D+=d;p.A+=inc;
+ p.hl+=(clamp((ph-4.3)/0.9,0,1)-p.hl)*0.4;
+ return{t,ph,m,act}}
+function runDet(days,c){const p=mkPot({h:2.24,eff:1},0);for(let i=0;i<=days;i++)step(p,{...c,res:1e9},false);return p}
+function ghost(sc,days){const p=mkPot({...sc,off:true},0);for(let i=0;i<=days;i++)step(p,cfg,false);return p.ph}
+function forecast(p){if(p.off)return null;const q={...p,ph:[...p.ph],meas:[...p.meas],doses:[...p.doses]};const n0=q.doses.length,lim=cfg.pre==='field'?900:90;for(let i=0;i<lim;i++){step(q,{...cfg,res:1e9},false);if(q.doses.length>n0)return q.doses[q.doses.length-1]}return null}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const g=()=>cfg.dose*cfg.soil;
+// ---------- state of one pot, shared by sim and live
+function view(p){
+ const sim=mode==='sim',ys=sim?p.ph:p.vals,cur=ys[ys.length-1],t=sim?ys.length-1:p.days[p.days.length-1];
+ const dosing=p.doses.length&&p.doses[p.doses.length-1]===t;
+ const hl=sim?p.hl:(cur===undefined?1:clamp((cur-4.3)/0.9,0,1));
+ let st,cl;
+ if(cur===undefined){st='No reading';cl=''}
+ else if(dosing){st='Dosing';cl='dose'}
+ else if(p.empty){st='Refill';cl='bad'}
+ else if(p.cnt>0){st='Watching '+p.cnt+'/'+cfg.n;cl='watch'}
+ else if(cur<cfg.thr||hl<0.45){st=p.off?'Stressed':'Stressed';cl='bad'}
+ else{st='Healthy';cl='ok'}
+ const a=unitOf(p);return{cur,t,dosing,hl,st,cl,a,left:a.cap===Infinity?null:Math.max(0,a.cap-p.used)}}
+// ---------- plant drawing
+function mix(a,b,k){return a.map((v,i)=>Math.round(v+(b[i]-v)*k))}
+function leafCol(h){const G=[62,150,70],Y=[184,164,62],B=[128,86,44];const c=h>0.5?mix(Y,G,(h-0.5)*2):mix(B,Y,h*2);return'rgb('+c+')'}
+function plantSVG(p,v,i){
+ const h=v.hl,droop=(1-h)*62,len=0.72+0.28*h,col=leafCol(h),dark=leafCol(Math.max(0,h-0.25));
+ const angs=[-62,-34,-10,14,38,64];
+ const leaves=angs.map((a,k)=>{const sgn=a<0?-1:1,ang=a+sgn*droop*(0.6+0.5*Math.abs(a)/64),L=len*(k%2?0.92:1.05);
+  return'<g transform="translate(80 150) rotate('+ang.toFixed(1)+') scale('+L.toFixed(2)+')"><path d="M0 0 L0 -20" stroke="'+dark+'" stroke-width="3" stroke-linecap="round"/><path d="M0 -17 C -15 -25 -17 -55 0 -66 C 17 -55 15 -25 0 -17 Z" fill="'+col+'"/><path d="M0 -19 L0 -60" stroke="'+dark+'" stroke-width="1.4" opacity=".7"/></g>'}).join('');
+ const acid=v.cur!==undefined&&v.cur<cfg.thr,soil=acid?'#7a3b26':'#4a3220';
+ const fill=v.left===null?1:v.left/cfg.res;
+ let grains='';if(v.dosing)for(let k=0;k<9;k++){const x=72+((k*37)%17);grains+='<circle class="grain" cx="'+x+'" cy="44" r="2.4" fill="#f3efe6" stroke="#b9b0a2" stroke-width=".6" style="animation-delay:'+(k*0.14).toFixed(2)+'s"/>'}
+ return'<svg viewBox="0 0 160 222" aria-hidden="true">'
+ +'<path d="M56 4 H104 L92 32 H68 Z" fill="var(--panel)" stroke="var(--chalk)" stroke-width="2"/>'
+ +'<clipPath id="hc'+i+'"><path d="M56 4 H104 L92 32 H68 Z"/></clipPath><rect x="50" y="'+(32-28*fill).toFixed(1)+'" width="60" height="'+(28*fill+1).toFixed(1)+'" fill="#ece6da" clip-path="url(#hc'+i+')"/>'
+ +'<rect x="75" y="32" width="10" height="'+(v.dosing?8:6)+'" rx="2" fill="'+(v.dosing?'var(--soil)':'var(--chalk)')+'"/>'
+ +(p.off?'<path d="M60 8 L100 30 M100 8 L60 30" stroke="var(--chalk)" stroke-width="2"/>':'')
+ +grains+leaves
+ +'<ellipse cx="80" cy="151" rx="41" ry="7" fill="'+soil+'"/>'
+ +'<rect x="35" y="146" width="90" height="13" rx="4" fill="#b5653d"/><path d="M41 159 H119 L111 210 H49 Z" fill="#c2754b"/><path d="M41 159 H58 L60 210 H49 Z" fill="#a95a33" opacity=".55"/>'
+ +'<rect x="52" y="172" width="56" height="26" rx="6" fill="#fff" opacity=".92"/><text x="80" y="191" text-anchor="middle" style="font:700 16px Inter,sans-serif;fill:'+(acid?'#c8371e':'#2f7d3b')+'">'+(v.cur===undefined?'–':v.cur.toFixed(2))+'</text>'
+ +'</svg>'}
+function renderBench(){
+ const list=mode==='sim'?pots:live;
+ $('pots').innerHTML=list.map((p,i)=>{const v=view(p);return'<button class="plant" aria-pressed="'+(i===sel)+'" data-i="'+i+'" aria-label="'+esc(p.n)+', pH '+(v.cur===undefined?'none':v.cur.toFixed(2))+', '+v.st+'">'+plantSVG(p,v,i)+'<span class="nm">'+esc(p.n)+'</span><span class="chip '+v.cl+'">'+v.st+'</span></button>'}).join('')}
+// ---------- detail story
+function renderDetail(){
+ const list=mode==='sim'?pots:live,p=list[sel];if(!p)return;const v=view(p);
+ $('dName').innerHTML=esc(p.n)+' <span class="chip '+v.cl+'">'+v.st+'</span>';
+ $('dPh').textContent=v.cur===undefined?'–':v.cur.toFixed(2);$('dPh').style.color=v.cur===undefined?'var(--mute)':v.cur<cfg.thr?'var(--acid)':'var(--leaf)';
+ $('dPhSub').textContent=v.cur===undefined?'no reading yet':'soil pH (1:5) · leachate ≈ '+((v.cur+0.14)/0.95).toFixed(2)+' · threshold '+cfg.thr.toFixed(1);
+ const T=cfg.thr.toFixed(1),G=fmtA(v.a.v,v.a.u);let why;
+ if(v.cur===undefined)why='Enter today\'s reading below to start this pot.';
+ else if(p.off)why='This pot has no controller, so nothing is added. Its pH keeps falling under the same acid load; it is here for comparison.';
+ else if(v.dosing)why='<b>Dose released today.</b> Readings were below '+T+' for '+cfg.n+' days in a row, so the dispenser released '+G+' CaCO₃.'+(p.field?' (field: 20 cm topsoil, 1.3 g/cm³)':'')+' pH should recover within about 3 days.';
+ else if(p.empty)why='<b>Refill needed.</b> The rule called for a dose but the reservoir is empty.';
+ else if(p.cnt>0){const k=cfg.n-p.cnt;why='pH is below '+T+'. Low reading '+p.cnt+' of '+cfg.n+'. '+(k===1?'If tomorrow is also low':'If it stays low for '+k+' more days')+', '+G+' CaCO₃ is released automatically. One high reading resets the count, so sensor noise alone rarely triggers a dose.'}
+ else if(v.cur<cfg.thr)why='pH is below '+T+'. The count starts with the next reading.';
+ else why='pH is above '+T+'. No action needed; the controller keeps checking daily.';
+ const dw=$('dWhy');dw.className='why '+v.cl;dw.innerHTML=why;
+ $('dSteps').innerHTML=p.off?'':Array.from({length:cfg.n},(_,i)=>'<i class="'+(i<p.cnt||v.dosing?'on':'')+'">'+(i+1)+'</i>').join('')+'<span>consecutive low readings → automatic dose</span>';
+ const nx=mode==='sim'?forecast(p):null;
+ const ys=mode==='sim'?p.ph:p.vals,yr=p.ph?p.ph.length/365:1;
+ const f=[[p.doses.length+(p.doses.length===1?' dose':' doses'),'released so far'],v.left===null?[p.used.toFixed(1)+' t/ha',yr>=1?'lime applied ('+(p.used/yr).toFixed(1)+' t/ha per year)':'lime applied so far']:[v.left.toFixed(1)+' g','CaCO₃ left in dispenser'],[ys.filter(x=>x<cfg.thr).length+' of '+ys.length,mode==='sim'?'days below threshold':'readings below threshold'],[mode!=='sim'?'Simulation only':p.off?'none':nx===null?'not within '+(p.field?'900':'90')+' days':'Day '+nx,'next dose (model forecast)']];
+ $('dFacts').innerHTML=f.map(a=>'<div><b class="num">'+esc(a[0])+'</b><span>'+a[1]+'</span></div>').join('');
+ $('cTitle').textContent=p.n+' · pH since planting (days)';
+ $('cSub').textContent=mode==='sim'?p.s+' · dots = sensor readings · ▼ = CaCO₃ released'+(p.off?'':' · dashed = same pot without control'):'Your readings converted to 1:5 pH · ▼ = dose instructed'}
+function draw(){
+ const s=$('plot'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+ const list=mode==='sim'?pots:live,p=list[sel];if(!p){s.innerHTML='';return}
+ const ys=mode==='sim'?p.ph:p.vals,ms=mode==='sim'?p.meas:p.vals,ds=mode==='sim'?ys.map((_,i)=>i):p.days;
+ const span=cfg.pre==='field'&&mode==='sim'?Math.max(400,ys.length+20):Math.max(30,(ds[ds.length-1]||0)+2);
+ const gh=mode==='sim'&&!p.off?ghost(p,span):[];
+ const L=40,R=12,T=18,B=28,x=t=>L+(W-L-R)*t/span,y=v=>T+(H-T-B)*(7.2-v)/(7.2-3);
+ let o='';for(let v=3;v<=7;v++)o+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--line)"/><text x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+v+'</text>';
+ const st=span>60?Math.ceil(span/(W<520?4:8)/10)*10:(W<520?10:5);
+ for(let t=0;t<=span;t+=st)o+='<text x="'+x(t)+'" y="'+(H-8)+'" text-anchor="middle">'+t+'</text>';
+ o+='<rect x="'+L+'" y="'+y(cfg.thr)+'" width="'+(W-L-R)+'" height="'+(y(3)-y(cfg.thr))+'" fill="var(--acid)" opacity=".07"/><line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(cfg.thr)+'" y2="'+y(cfg.thr)+'" stroke="var(--acid)" stroke-dasharray="6 5"/><text x="'+(W-R)+'" y="'+(y(cfg.thr)-6)+'" text-anchor="end" style="fill:var(--acid)">Threshold '+cfg.thr.toFixed(1)+'</text>';
+ const path=(a,dd)=>a.map((v,i)=>((i&&(!dd||dd[i]===dd[i-1]+1))?'L':'M')+x(dd?dd[i]:i).toFixed(1)+' '+y(clamp(v,3,7.2)).toFixed(1)).join(' ');
+ if(gh.length)o+='<path d="'+path(gh)+'" fill="none" stroke="var(--chalk)" stroke-width="2" stroke-dasharray="3 5"/><text x="'+(W-R)+'" y="'+(y(Math.max(3.2,gh[gh.length-1]))-8)+'" text-anchor="end">No control</text>';
+ if(ys.length){o+='<path d="'+path(ys,mode==='sim'?null:ds)+'" fill="none" stroke="var(--leaf)" stroke-width="3" stroke-linejoin="round"/>';
+  if(span<=60||mode!=='sim')o+=ms.map((v,i)=>'<circle cx="'+x(ds[i])+'" cy="'+y(clamp(v,3,7.2))+'" r="3.2" fill="'+(v<cfg.thr?'var(--acid)':'var(--soil)')+'"/>').join('');
+  o+=p.doses.map(t=>'<path d="M'+(x(t)-7)+' '+(T-14)+' h14 l-7 12z" fill="var(--soil)"/><line x1="'+x(t)+'" x2="'+x(t)+'" y1="'+T+'" y2="'+(H-B)+'" stroke="var(--soil)" opacity=".35"/>').join('')}
+ s.innerHTML=o}
+function renderLog(){
+ $('logBody').innerHTML=log.length?log.slice(0,150).map(e=>'<tr class="'+(e.d?'d':'')+'"><td class="num">'+e.t+'</td><td>'+esc(e.pot)+'</td><td class="r num">'+e.v.toFixed(2)+'</td><td>'+esc(e.a)+'</td></tr>').join(''):'<tr><td colspan="4">No events yet.</td></tr>'}
+function renderVal(){
+ const c={...cfg,thr:5,n:3,dose:3.5,noise:0},p=runDet(30,c),nc=ghost({h:2.24,eff:1},30);
+ const below=p.ph.filter(v=>v<5).length,ncb=nc.filter(v=>v<5).length,pk=Math.max(...p.ph.slice(5,15)),pkd=p.ph.indexOf(pk),p120=runDet(120,c);
+ const chk=[['First dose day',p.doses[0],5],['Day 30 pH, control',p.ph[30].toFixed(2),'5.06'],['Day 30 pH, no control',nc[30].toFixed(2),'3.26'],['Low-pH days (control / none)',below+' / '+ncb,'3 / 28'],['Peak after dose','Day '+pkd+', '+pk.toFixed(2),'Day 9, 6.18'],['120-day dose days',p120.doses.join(', '),'5, 34, 65, 96']];
+ const ok=chk.every(r=>String(r[1])===String(r[2]));
+ $('val').innerHTML='<div class="'+(ok?'pass':'fail')+'">'+(ok?'Matches the Dry Lab baseline (model.py)':'Differs from the Dry Lab baseline')+'</div><ul>'+chk.map(r=>'<li>'+r[0]+': <span class="num">'+esc(r[1])+'</span> <span style="color:var(--mute)">(report '+esc(r[2])+')</span></li>').join('')+'</ul><p class="note">Defaults are threshold 5.0, three days, 3.5 g/kg, as in the report. Moving a slider changes the bench, not this check.</p>'}
+function render(){
+ $('dayLbl').textContent=mode==='sim'?'Day '+day:'Live log';
+ $('vThr').textContent=cfg.thr.toFixed(1);$('vN').textContent=cfg.n;$('vDose').textContent=cfg.dose.toFixed(1)+' ('+g().toFixed(2)+' g/pot · '+(cfg.dose*HA).toFixed(1)+' t/ha)';$('vNoise').textContent=cfg.noise.toFixed(2);$('vRes').textContent=cfg.res;
+ renderBench();renderDetail();renderLog();draw()}
+// ---------- simulation
+function reset(){stop();day=0;log=[];pots=SCEN[cfg.pre].map(mkPot);pots.forEach(p=>{for(let k=0;k<(p.age||0);k++)step(p,cfg,true)});if(sel>=pots.length)sel=0;render()}
+function next(quiet){
+ if(mode!=='sim')return;
+ pots.forEach(p=>{const e=step(p,cfg,true);
+  if(e.act)log.unshift({t:day,pot:p.n,v:e.m,a:e.act,d:e.act.startsWith('Released')});
+  else if(!p.off&&e.m<cfg.thr)log.unshift({t:day,pot:p.n,v:e.m,a:'Low reading '+p.cnt+'/'+cfg.n})});
+ day++;if(log.length>500)log.length=500;if(!quiet)render()}
+function stop(){clearInterval(timer);timer=null;$('bRun').textContent='Run'}
+// ---------- live log
+function blankLive(){return[1,2,3,4,5,6].map(i=>({n:'Pot '+i,s:'Manual readings',raw:[],vals:[],days:[],cnt:0,used:0,doses:[],empty:false}))}
+function loadLive(){try{const j=JSON.parse(localStorage.getItem('g28live3')||'null');if(Array.isArray(j)&&j.length)return blankLive().map((o,i)=>{const r=j[i]||{};return{...o,n:String(r.n||o.n),raw:(Array.isArray(r.raw)?r.raw:[]).map(e=>({d:Math.round(Number(e.d)),v:Number(e.v)})).filter(e=>Number.isFinite(e.d)&&Number.isFinite(e.v))}})}catch(e){}return blankLive()}
+function saveLive(){try{localStorage.setItem('g28live3',JSON.stringify(live.map(p=>({n:p.n,raw:p.raw}))))}catch(e){}}
+function replay(p){p.cnt=0;p.used=0;p.doses=[];p.empty=false;const ev=[],rs=[...p.raw].sort((a,b)=>a.d-b.d);p.vals=rs.map(r=>0.95*r.v-0.14);p.days=rs.map(r=>r.d);
+ let prev=null;const a0=unitOf(p);
+ p.vals.forEach((v,i)=>{const d=p.days[i],gap=prev!==null&&d!==prev+1&&p.cnt>0;
+  p.cnt=v<cfg.thr?(prev!==null&&d===prev+1?p.cnt+1:1):0;prev=d;
+  let a=v<cfg.thr?(gap?'Day skipped: count restarted, low reading 1/'+cfg.n:'Low reading '+p.cnt+'/'+cfg.n):'OK',dz=false;
+  if(p.cnt>=cfg.n){p.cnt=0;if(p.used+a0.v<=a0.cap+1e-9){p.used+=a0.v;p.doses.push(d);a='Release '+fmtA(a0.v,a0.u)+' CaCO₃ now';dz=true;p.empty=false}else{a='Reservoir empty: refill';p.empty=true}}
+  ev.push({t:d,pot:p.n,v,a,d:dz})});return ev}
+function rebuildLive(){log=live.flatMap(replay).sort((a,b)=>b.t-a.t)}
+function setMode(m){mode=m;stop();$('mSim').setAttribute('aria-pressed',m==='sim');$('mLive').setAttribute('aria-pressed',m==='live');document.body.classList.toggle('livemode',m==='live');
+ ['bStep','bRun','bReset'].forEach(id=>$(id).disabled=m==='live');sel=0;if(m==='live'){live=loadLive();rebuildLive();$('inDay').value=nextDay();render()}else{reset();next()}}
+// ---------- events
+$('mSim').onclick=()=>setMode('sim');$('mLive').onclick=()=>setMode('live');
+$('bStep').onclick=()=>{stop();next()};
+$('bRun').onclick=()=>{if(timer){stop();return}$('bRun').textContent='Pause';const fld=cfg.pre==='field';timer=setInterval(()=>{if(day>(fld?1095:120)){stop();return}for(let i=0;i<(fld?9:1);i++)next(true);render()},fld?160:700)};
+$('bReset').onclick=reset;
+$('pots').onclick=e=>{const b=e.target.closest('.plant');if(!b)return;sel=+b.dataset.i;if(mode==='live')$('inDay').value=nextDay();render();if(innerWidth<860)document.querySelector('.story').scrollIntoView({behavior:'smooth',block:'start'})};
+const nextDay=()=>{const p=live[sel];return p&&p.raw.length?Math.max(...p.raw.map(e=>e.d))+1:0};
+$('bRecord').onclick=()=>{const v=parseFloat($('inRead').value),dv=$('inDay').value===''?nextDay():parseInt($('inDay').value,10);if(!(v>2&&v<9)){$('inRead').focus();return}if(!(dv>=0&&dv<1000)){$('inDay').focus();return}
+ const p=live[sel];p.raw=p.raw.filter(e=>e.d!==dv);p.raw.push({d:dv,v});p.last=dv;$('inRead').value='';$('inDay').value=dv+1;rebuildLive();saveLive();render()};
+$('inRead').onkeydown=e=>{if(e.key==='Enter')$('bRecord').click()};
+$('bUndo').onclick=()=>{const p=live[sel];if(p&&p.raw.length){p.raw.pop();$('inDay').value=nextDay();rebuildLive();saveLive();render()}};
+const bind=(id,key,f)=>{$(id).oninput=e=>{cfg[key]=f(e.target.value);if(mode==='live'){rebuildLive();render()}else{reset();next()}}};
+bind('sThr','thr',parseFloat);bind('sN','n',x=>parseInt(x,10));bind('sDose','dose',parseFloat);bind('sNoise','noise',parseFloat);bind('sRes','res',parseFloat);
+$('sPre').onchange=e=>{cfg.pre=e.target.value;sel=0;reset();next()};
+const ro=new ResizeObserver(draw);ro.observe($('plot'));
+renderVal();reset();next(true);sel=1;render();
+}
+</script>
+</body>
+</html>
